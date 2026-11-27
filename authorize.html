@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<html>
+  <head>
+    <meta charset="utf-8">
+    <title>Authorize Card Priority</title>
+    <link rel="stylesheet" href="https://p.trellocdn.com/power-up.min.css">
+    <script src="https://p.trellocdn.com/power-up.min.js"></script>
+  </head>
+  <body>
+    <p>Allow Card Priority to add "Priority" labels to cards, so Trello's board filter can show cards by priority.</p>
+    <button id="authorize" class="mod-primary">Authorize</button>
+    <script src="./config.js"></script>
+    <script>
+      const t = TrelloPowerUp.iframe({ appKey: APP_KEY, appName: APP_NAME });
+      // Trello blocks the auth window unless it opens from a real click inside this popup.
+      document.getElementById('authorize').addEventListener('click', () => {
+        t.getRestApi().authorize({ scope: 'read,write' })
+          .then(() => t.closePopup())
+          .catch((err) => console.error('[authorize] failed', err));
+      });
+    </script>
+  </body>
+</html>

@@ -22,19 +22,84 @@ function getCardPriority(t) {
   return t.get('card', 'shared', STORAGE_KEY, null).then(findPriority);
 }
 
-function saveAndClose(storageWrite, t) {
-  return storageWrite.then(() => t.closePopup());
+function labelName(priority) {
+  return 'Priority: ' + priority.label;
 }
 
-function openPriorityPicker(t) {
+// Labels are matched by name, so a hand-renamed priority label is ignored and a fresh one gets created.
+function planLabelChanges(cardLabels, boardLabels, priority) {
+  const priorityNames = PRIORITIES.map(labelName);
+  const targetName = priority ? labelName(priority) : null;
+  const removeIds = cardLabels
+    .filter((label) => priorityNames.includes(label.name) && label.name !== targetName)
+    .map((label) => label.id);
+  if (!priority || cardLabels.some((label) => label.name === targetName)) {
+    return { removeIds, addId: null, createLabel: null };
+  }
+  const existing = boardLabels.find((label) => label.name === targetName);
+  return {
+    removeIds,
+    addId: existing ? existing.id : null,
+    createLabel: existing ? null : { name: targetName, color: priority.color }
+  };
+}
+
+class LabelSyncError extends Error {}
+
+async function trelloRequest(token, method, path, params) {
+  const query = new URLSearchParams(Object.assign({ key: APP_KEY, token: token }, params));
+  let response;
+  try {
+    response = await fetch('https://api.trello.com/1' + path + '?' + query, { method: method });
+  } catch (networkError) {
+    throw new LabelSyncError(method + ' ' + path + ' -> network error', { cause: networkError });
+  }
+  if (!response.ok) throw new LabelSyncError(method + ' ' + path + ' -> ' + response.status);
+  return response.json();
+}
+
+async function createBoardLabel(token, boardId, label) {
+  const created = await trelloRequest(token, 'POST', '/boards/' + encodeURIComponent(boardId) + '/labels', label);
+  if (!created || typeof created.id !== 'string') throw new LabelSyncError('POST /boards/labels -> response has no label id');
+  return created.id;
+}
+
+async function syncPriorityLabel(t, priority) {
+  const api = t.getRestApi();
+  if (!(await api.isAuthorized())) return;
+  const [card, board, token] = await Promise.all([t.card('id', 'labels'), t.board('id', 'labels'), api.getToken()]);
+  const plan = planLabelChanges(card.labels, board.labels, priority);
+  const cardPath = '/cards/' + encodeURIComponent(card.id) + '/idLabels';
+  try {
+    const addId = plan.createLabel ? await createBoardLabel(token, board.id, plan.createLabel) : plan.addId;
+    await Promise.all(plan.removeIds.map((id) => trelloRequest(token, 'DELETE', cardPath + '/' + encodeURIComponent(id))));
+    if (addId) await trelloRequest(token, 'POST', cardPath, { value: addId });
+  } catch (err) {
+    if (!(err instanceof LabelSyncError)) throw err;
+    console.error('[syncPriorityLabel] failed', err);
+  }
+}
+
+function openAuthorization(t) {
+  return t.popup({ title: 'Enable label filter', url: './authorize.html', height: 140 });
+}
+
+function saveAndClose(storageWrite, priority, t) {
+  return storageWrite
+    .then(() => syncPriorityLabel(t, priority))
+    .then(() => t.closePopup());
+}
+
+async function openPriorityPicker(t) {
   const items = PRIORITIES.map((priority) => ({
     text: priority.label,
-    callback: (popupT) => saveAndClose(popupT.set('card', 'shared', STORAGE_KEY, priority.key), popupT)
+    callback: (popupT) => saveAndClose(popupT.set('card', 'shared', STORAGE_KEY, priority.key), priority, popupT)
   }));
   items.push({
     text: 'Clear priority',
-    callback: (popupT) => saveAndClose(popupT.remove('card', 'shared', STORAGE_KEY), popupT)
+    callback: (popupT) => saveAndClose(popupT.remove('card', 'shared', STORAGE_KEY), null, popupT)
   });
+  if (!(await t.getRestApi().isAuthorized())) items.push({ text: 'Enable label filter…', callback: openAuthorization });
   return t.popup({ title: 'Set priority', items: items });
 }
 
@@ -63,17 +128,21 @@ async function sortCardsByPriority(t, opts) {
 
 TrelloPowerUp.initialize({
   'card-buttons': () => [{ icon: ICON_URL, text: 'Priority', callback: openPriorityPicker }],
-
+  
   'card-badges': (t) => getCardPriority(t).then((priority) => (
     priority ? [{ text: priority.label, color: priority.color }] : []
   )),
-
+  
   'card-detail-badges': (t) => getCardPriority(t).then((priority) => [{
     title: 'Priority',
     text: priority ? priority.label : 'Not set',
     color: priority ? priority.color : null,
     callback: openPriorityPicker
   }]),
-
-  'list-sorters': () => [{ text: 'Sort by priority', callback: sortCardsByPriority }]
-});
+  
+  'list-sorters': () => [{ text: 'Sort by priority', callback: sortCardsByPriority }],
+  
+  'authorization-status': (t) => t.getRestApi().isAuthorized().then((authorized) => ({ authorized: authorized })),
+  
+  'show-authorization': openAuthorization
+}, { appKey: APP_KEY, appName: APP_NAME });
