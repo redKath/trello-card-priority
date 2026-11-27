@@ -10,6 +10,7 @@ const PRIORITIES = [
 ];
 
 const STORAGE_KEY = 'priority';
+const UNSET_FILTER_KEY = 'none';
 const UNSET_RANK = PRIORITIES.length + 1;
 const READ_BATCH_SIZE = 10;
 const ICON_URL = new URL('./icon.svg', window.location.href).href;
@@ -85,13 +86,12 @@ async function sortCardsByPriority(t, opts) {
   return { sortedIds: rows.map((row) => row.id) };
 }
 
-function buildThresholds() {
+function buildFilterOptions() {
   const ordered = [...PRIORITIES].sort((a, b) => a.rank - b.rank);
-  return ordered.map((priority, index) => {
-    if (index === 0) return { label: priority.label + ' only', maxRank: priority.rank };
-    if (index === ordered.length - 1) return { label: 'Any priority', maxRank: priority.rank };
-    return { label: priority.label + ' or higher', maxRank: priority.rank };
-  });
+  return [
+    ...ordered.map((priority) => ({ key: priority.key, label: priority.label, color: priority.color })),
+    { key: UNSET_FILTER_KEY, label: 'No priority', color: 'none' }
+  ];
 }
 
 async function loadBoardListsWithPriority(t) {
@@ -118,18 +118,21 @@ async function loadBoardListsWithPriority(t) {
   }));
 }
 
-function filterListsByThreshold(lists, maxRank) {
+function filterListsByPriorities(lists, selectedKeys) {
   if (!Array.isArray(lists)) {
     throw new TypeError('lists must be an array');
   }
-  if (typeof maxRank !== 'number' || Number.isNaN(maxRank)) {
-    throw new TypeError('maxRank must be a number');
+  if (!Array.isArray(selectedKeys)) {
+    throw new TypeError('selectedKeys must be an array');
   }
+  const selected = new Set(selectedKeys);
   const groups = [];
   for (const list of lists) {
-    const cards = (list.cards || []).filter(
-      (card) => card.priority && card.priority.rank <= maxRank
-    );
+    const cards = (list.cards || []).filter((card) => {
+      if (selected.size === 0) return true;
+      const key = card.priority ? card.priority.key : UNSET_FILTER_KEY;
+      return selected.has(key);
+    });
     if (cards.length > 0) {
       groups.push({ id: list.id, name: list.name, cards });
     }
@@ -165,8 +168,8 @@ function renderGroups(container, groups, onCardClick) {
 
       const badge = document.createElement('span');
       badge.className = 'priority-pill';
-      badge.dataset.color = card.priority.color;
-      badge.textContent = card.priority.label;
+      badge.dataset.color = card.priority ? card.priority.color : 'none';
+      badge.textContent = card.priority ? card.priority.label : 'None';
 
       const title = document.createElement('span');
       title.className = 'card-name';
@@ -181,40 +184,55 @@ function renderGroups(container, groups, onCardClick) {
 }
 
 function initFilterPanel(t) {
-  const thresholds = buildThresholds();
-  const controls = document.getElementById('thresholds');
+  const options = buildFilterOptions();
+  const filtersEl = document.getElementById('filters');
+  const clearBtn = document.getElementById('clear');
   const summary = document.getElementById('summary');
   const results = document.getElementById('results');
 
-  let activeMaxRank = thresholds[0].maxRank;
+  const selectedKeys = new Set();
   let loadedLists = null;
   let renderSeq = 0;
 
   function draw() {
-    for (const button of controls.querySelectorAll('button')) {
-      button.setAttribute('aria-pressed', String(Number(button.dataset.maxRank) === activeMaxRank));
-    }
+    clearBtn.hidden = selectedKeys.size === 0;
     if (!loadedLists) return;
-    const groups = filterListsByThreshold(loadedLists, activeMaxRank);
+    const groups = filterListsByPriorities(loadedLists, [...selectedKeys]);
     const cardCount = groups.reduce((total, group) => total + group.cards.length, 0);
     summary.textContent = cardCount + (cardCount === 1 ? ' card' : ' cards') +
       ' in ' + groups.length + (groups.length === 1 ? ' list' : ' lists');
     renderGroups(results, groups, (cardId) => t.showCard(cardId));
   }
 
-  for (const threshold of thresholds) {
-    const button = document.createElement('button');
-    button.type = 'button';
-    button.className = 'threshold-btn';
-    button.dataset.maxRank = String(threshold.maxRank);
-    button.textContent = threshold.label;
-    button.addEventListener('click', () => {
-      activeMaxRank = threshold.maxRank;
+  for (const option of options) {
+    const label = document.createElement('label');
+    label.className = 'filter-option';
+
+    const checkbox = document.createElement('input');
+    checkbox.type = 'checkbox';
+    checkbox.value = option.key;
+    checkbox.addEventListener('change', () => {
+      if (checkbox.checked) selectedKeys.add(option.key);
+      else selectedKeys.delete(option.key);
       draw();
     });
-    controls.appendChild(button);
+
+    const swatch = document.createElement('span');
+    swatch.className = 'filter-swatch';
+    swatch.dataset.color = option.color;
+    swatch.textContent = option.label;
+
+    label.append(checkbox, swatch);
+    filtersEl.appendChild(label);
   }
-  draw();
+
+  clearBtn.addEventListener('click', () => {
+    selectedKeys.clear();
+    for (const checkbox of filtersEl.querySelectorAll('input[type="checkbox"]')) {
+      checkbox.checked = false;
+    }
+    draw();
+  });
 
   t.render(async () => {
     const seq = ++renderSeq;

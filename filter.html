@@ -17,28 +17,79 @@
         flex-wrap: wrap;
         align-items: center;
         justify-content: space-between;
-        gap: 8px;
+        gap: 10px;
         margin-bottom: 12px;
       }
-      .thresholds {
+      .filters {
         display: flex;
         flex-wrap: wrap;
-        gap: 6px;
+        align-items: center;
+        gap: 8px;
       }
-      .threshold-btn {
+      .filter-option {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
         margin: 0;
-        padding: 6px 12px;
+        cursor: pointer;
+        user-select: none;
+      }
+      .filter-option input {
+        margin: 0;
+        width: 16px;
+        height: 16px;
+        cursor: pointer;
+      }
+      .filter-swatch {
+        display: inline-block;
+        min-width: 72px;
+        padding: 4px 10px;
+        border-radius: 4px;
+        font-size: 12px;
+        font-weight: 700;
+        line-height: 1.4;
+        color: #ffffff;
+        background: #5e6c84;
+      }
+      .filter-swatch[data-color="red"],
+      .priority-pill[data-color="red"]        { background: #eb5a46; }
+      .filter-swatch[data-color="orange"],
+      .priority-pill[data-color="orange"]     { background: #ff9f1a; }
+      .filter-swatch[data-color="green"],
+      .priority-pill[data-color="green"]      { background: #61bd4f; }
+      .filter-swatch[data-color="yellow"],
+      .priority-pill[data-color="yellow"]     { background: #f2d600; color: #172b4d; }
+      .filter-swatch[data-color="blue"],
+      .priority-pill[data-color="blue"]       { background: #0079bf; }
+      .filter-swatch[data-color="purple"],
+      .priority-pill[data-color="purple"]     { background: #c377e0; }
+      .filter-swatch[data-color="pink"],
+      .priority-pill[data-color="pink"]       { background: #ff78cb; }
+      .filter-swatch[data-color="sky"],
+      .priority-pill[data-color="sky"]        { background: #00c2e0; }
+      .filter-swatch[data-color="lime"],
+      .priority-pill[data-color="lime"]       { background: #51e898; color: #172b4d; }
+      .filter-swatch[data-color="light-gray"],
+      .priority-pill[data-color="light-gray"],
+      .filter-swatch[data-color="none"],
+      .priority-pill[data-color="none"]       { background: #dfe1e6; color: #172b4d; }
+      .meta {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+      }
+      .clear-btn {
+        margin: 0;
+        padding: 4px 10px;
         border: 1px solid #dfe1e6;
         border-radius: 4px;
         background: #ffffff;
         color: #172b4d;
-        font-weight: 600;
+        font-size: 12px;
         cursor: pointer;
       }
-      .threshold-btn[aria-pressed="true"] {
-        background: #0079bf;
-        border-color: #0079bf;
-        color: #ffffff;
+      .clear-btn[hidden] {
+        display: none;
       }
       .summary {
         margin: 0;
@@ -102,16 +153,6 @@
         color: #ffffff;
         background: #5e6c84;
       }
-      .priority-pill[data-color="red"]        { background: #eb5a46; }
-      .priority-pill[data-color="orange"]     { background: #ff9f1a; }
-      .priority-pill[data-color="green"]      { background: #61bd4f; }
-      .priority-pill[data-color="yellow"]     { background: #f2d600; color: #172b4d; }
-      .priority-pill[data-color="blue"]       { background: #0079bf; }
-      .priority-pill[data-color="purple"]     { background: #c377e0; }
-      .priority-pill[data-color="pink"]       { background: #ff78cb; }
-      .priority-pill[data-color="sky"]        { background: #00c2e0; }
-      .priority-pill[data-color="lime"]       { background: #51e898; color: #172b4d; }
-      .priority-pill[data-color="light-gray"] { background: #dfe1e6; color: #172b4d; }
       .empty-state {
         margin: 8px 0 0;
         color: #5e6c84;
@@ -120,8 +161,11 @@
   </head>
   <body data-view="filter">
     <div class="toolbar">
-      <div id="thresholds" class="thresholds" role="group" aria-label="Priority threshold"></div>
-      <p id="summary" class="summary" aria-live="polite"></p>
+      <div id="filters" class="filters" role="group" aria-label="Filter by priority"></div>
+      <div class="meta">
+        <button id="clear" type="button" class="clear-btn" hidden>Clear</button>
+        <p id="summary" class="summary" aria-live="polite"></p>
+      </div>
     </div>
     <div id="results" class="results"></div>
     <script src="./client.js"></script>

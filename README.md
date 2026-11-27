@@ -5,7 +5,7 @@ A small, free, self-hosted Trello Power-Up. Set a priority on any card without u
 - **Priority button** on the back of each card: pick High, Medium, Low, or Clear priority.
 - **Card-front badge:** shows the priority label in its color, for example "High" in red. Nothing shows when no priority is set.
 - **Card-back badge:** shows "Priority: High" or "Priority: Not set". Click it to change the priority.
-- **Priority filter button** in the top board bar: opens a resizable bottom panel showing cards matching **High only**, **Medium or higher**, or **Any priority**, grouped by list in their existing card order. Click any card to open it.
+- **Priority filter button** in the top board bar: opens a resizable bottom panel with checkboxes for **High**, **Medium**, **Low**, and **No priority** (tick one or multiple, or leave all unticked to show every card), grouped by list in their existing card order. Click any card to open it.
 - **Sort by priority** in each list's sort menu: High, then Medium, then Low, then cards with no priority. Cards with the same priority keep their current order.
 
 ## Privacy

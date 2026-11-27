@@ -17,9 +17,9 @@ function loadClient(globals = {}) {
   vm.runInNewContext(fs.readFileSync(path.join(__dirname, 'client.js'), 'utf8'), context);
   return {
     capabilities,
-    buildThresholds: context.buildThresholds,
+    buildFilterOptions: context.buildFilterOptions,
     loadBoardListsWithPriority: context.loadBoardListsWithPriority,
-    filterListsByThreshold: context.filterListsByThreshold
+    filterListsByPriorities: context.filterListsByPriorities
   };
 }
 
@@ -73,18 +73,19 @@ test('board button opens the priority filter board bar', () => {
   });
 });
 
-test('thresholds cover High only, Medium or higher, and Any priority', () => {
-  const { buildThresholds } = loadClient();
+test('filter options include High, Medium, Low, and No priority', () => {
+  const { buildFilterOptions } = loadClient();
 
-  assert.deepStrictEqual(toPlain(buildThresholds()), [
-    { label: 'High only', maxRank: 1 },
-    { label: 'Medium or higher', maxRank: 2 },
-    { label: 'Any priority', maxRank: 3 }
+  assert.deepStrictEqual(toPlain(buildFilterOptions()), [
+    { key: 'high', label: 'High', color: 'red' },
+    { key: 'medium', label: 'Medium', color: 'orange' },
+    { key: 'low', label: 'Low', color: 'green' },
+    { key: 'none', label: 'No priority', color: 'none' }
   ]);
 });
 
-test('filter panel: loads priorities across lists, filters by threshold, preserves card order, and drops empty lists', async () => {
-  const { loadBoardListsWithPriority, filterListsByThreshold } = loadClient();
+test('filter panel: selects one, multiple, No priority, or all when none selected, preserving card order', async () => {
+  const { loadBoardListsWithPriority, filterListsByPriorities } = loadClient();
   const boardLists = [
     { id: 'l1', name: 'To Do', cards: [{ id: 'c1', name: 'Low card' }, { id: 'c2', name: 'High card' }, { id: 'c3', name: 'Unset card' }] },
     { id: 'l2', name: 'Doing', cards: [{ id: 'c4', name: 'No priority' }] },
@@ -94,23 +95,25 @@ test('filter panel: loads priorities across lists, filters by threshold, preserv
 
   const loaded = await loadBoardListsWithPriority(fakeTrello(stored, boardLists));
 
-  const highOnly = toPlain(filterListsByThreshold(loaded, 1));
-  assert.deepStrictEqual(highOnly.map((g) => [g.name, g.cards.map((c) => c.id)]), [
-    ['To Do', ['c2']],
-    ['Review', ['c6']]
-  ]);
+  assert.deepStrictEqual(
+    toPlain(filterListsByPriorities(loaded, ['high'])).map((g) => [g.name, g.cards.map((c) => c.id)]),
+    [['To Do', ['c2']], ['Review', ['c6']]]
+  );
 
-  const mediumOrHigher = toPlain(filterListsByThreshold(loaded, 2));
-  assert.deepStrictEqual(mediumOrHigher.map((g) => [g.name, g.cards.map((c) => c.id)]), [
-    ['To Do', ['c2']],
-    ['Review', ['c5', 'c6']]
-  ]);
+  assert.deepStrictEqual(
+    toPlain(filterListsByPriorities(loaded, ['high', 'medium'])).map((g) => [g.name, g.cards.map((c) => c.id)]),
+    [['To Do', ['c2']], ['Review', ['c5', 'c6']]]
+  );
 
-  const anyPriority = toPlain(filterListsByThreshold(loaded, 3));
-  assert.deepStrictEqual(anyPriority.map((g) => [g.name, g.cards.map((c) => c.id)]), [
-    ['To Do', ['c1', 'c2']],
-    ['Review', ['c5', 'c6']]
-  ]);
+  assert.deepStrictEqual(
+    toPlain(filterListsByPriorities(loaded, ['none'])).map((g) => [g.name, g.cards.map((c) => c.id)]),
+    [['To Do', ['c3']], ['Doing', ['c4']]]
+  );
+
+  assert.deepStrictEqual(
+    toPlain(filterListsByPriorities(loaded, [])).map((g) => [g.name, g.cards.map((c) => c.id)]),
+    [['To Do', ['c1', 'c2', 'c3']], ['Doing', ['c4']], ['Review', ['c5', 'c6']]]
+  );
 });
 
 test('loadBoardListsWithPriority rejects with TypeError when t.lists does not return an array', async () => {
@@ -124,19 +127,19 @@ test('loadBoardListsWithPriority rejects with TypeError when t.lists does not re
   }
 });
 
-test('filterListsByThreshold throws TypeError on invalid lists or maxRank', () => {
-  const { filterListsByThreshold } = loadClient();
+test('filterListsByPriorities throws TypeError on invalid lists or selectedKeys', () => {
+  const { filterListsByPriorities } = loadClient();
 
   for (const badLists of [null, undefined, {}, 'bad']) {
     assert.throws(
-      () => filterListsByThreshold(badLists, 1),
+      () => filterListsByPriorities(badLists, ['high']),
       { name: 'TypeError', message: /lists/ }
     );
   }
-  for (const badRank of [null, undefined, '1', NaN]) {
+  for (const badKeys of [null, undefined, {}, 'high']) {
     assert.throws(
-      () => filterListsByThreshold([], badRank),
-      { name: 'TypeError', message: /maxRank/ }
+      () => filterListsByPriorities([], badKeys),
+      { name: 'TypeError', message: /selectedKeys/ }
     );
   }
 });
