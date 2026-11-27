@@ -166,16 +166,19 @@ function renderGroups(container, groups, onCardClick) {
       button.className = 'card-item';
       button.addEventListener('click', () => onCardClick(card.id));
 
-      const badge = document.createElement('span');
-      badge.className = 'priority-pill';
-      badge.dataset.color = card.priority ? card.priority.color : 'none';
-      badge.textContent = card.priority ? card.priority.label : 'None';
+      if (card.priority) {
+        const badge = document.createElement('span');
+        badge.className = 'priority-pill';
+        badge.dataset.color = card.priority.color;
+        badge.textContent = card.priority.label;
+        button.append(badge);
+      }
 
       const title = document.createElement('span');
       title.className = 'card-name';
       title.textContent = card.name;
 
-      button.append(badge, title);
+      button.append(title);
       listEl.appendChild(button);
     }
     section.appendChild(listEl);
