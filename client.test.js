@@ -4,131 +4,90 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 
-function loadClient(globals = {}) {
+function loadSortByPriority() {
   let capabilities = null;
   const context = {
-    URL,
-    URLSearchParams,
-    ...globals,
-    APP_KEY: 'test-key',
-    APP_NAME: 'Card Priority',
-    window: { location: { href: 'https://example.test/card-priority/' } },
     TrelloPowerUp: { initialize: (registered) => { capabilities = registered; } }
   };
   vm.runInNewContext(fs.readFileSync(path.join(__dirname, 'client.js'), 'utf8'), context);
-  return { capabilities, planLabelChanges: context.planLabelChanges, syncPriorityLabel: context.syncPriorityLabel };
+  return capabilities['list-sorters']()[0].callback;
 }
 
-function fakeTrelloWithStoredKeys(storedKeyByCardId) {
-  return {
-    get: (cardId, visibility, key, defaultValue) => Promise.resolve(
-      cardId in storedKeyByCardId ? storedKeyByCardId[cardId] : defaultValue
-    )
-  };
-}
+const card = (id, ...labelNames) => ({
+  id,
+  labels: labelNames.map((name) => ({ name }))
+});
 
-test('sort by priority: high, medium, low, then unset or unknown, keeping list order within a level', async () => {
-  const sortByPriority = loadClient().capabilities['list-sorters']()[0].callback;
-  const storedKeyByCardId = { c2: 'low', c3: 'high', c5: 'medium', c6: 'urgent', c8: 'high', c11: 'medium' };
-  const cards = Array.from({ length: 12 }, (_, index) => ({ id: 'c' + index }));
-  
-  const result = await sortByPriority(fakeTrelloWithStoredKeys(storedKeyByCardId), { cards });
-  
+test('sort by priority: High, Medium, Low, then unset, keeping list order within a level', () => {
+  const sortByPriority = loadSortByPriority();
+  const cards = [
+    card('c0'),
+    card('c1', 'Bug'),
+    card('c2', 'Low'),
+    card('c3', 'High'),
+    card('c4', ''),
+    card('c5', 'Medium'),
+    card('c6', 'Urgent'),
+    card('c7', 'High'),
+    card('c8', 'Medium'),
+    { id: 'c9' }
+  ];
+
+  const result = sortByPriority(null, { cards });
+
   assert.deepStrictEqual([...result.sortedIds], [
-    'c3', 'c8', 'c5', 'c11', 'c2',
-    'c0', 'c1', 'c4', 'c6', 'c7', 'c9', 'c10'
+    'c3', 'c7',
+    'c5', 'c8',
+    'c2',
+    'c0', 'c1', 'c4', 'c6', 'c9'
+  ]);
+  assert.deepStrictEqual(cards.map((c) => c.id), [
+    'c0', 'c1', 'c2', 'c3', 'c4', 'c5', 'c6', 'c7', 'c8', 'c9'
   ]);
 });
 
-test('label plan: swaps priority labels, creates missing ones, leaves other labels alone', () => {
-  const { planLabelChanges } = loadClient();
-  const board = [
-    { id: 'L-high', name: 'Priority: High' },
-    { id: 'L-low', name: 'Priority: Low' },
-    { id: 'L-bug', name: 'Bug' }
+test('sort by priority: matches labels case-insensitively and ignores surrounding spaces', () => {
+  const sortByPriority = loadSortByPriority();
+  const cards = [
+    card('c0', ' low '),
+    card('c1', 'HIGH'),
+    card('c2', '  Medium')
   ];
-  const high = { key: 'high', label: 'High', color: 'red' };
-  const low = { key: 'low', label: 'Low', color: 'green' };
-  const medium = { key: 'medium', label: 'Medium', color: 'orange' };
-  const cardWithHigh = [board[0], board[2]];
-  const toPlainObject = (value) => JSON.parse(JSON.stringify(value));
-  
-  assert.deepStrictEqual(toPlainObject(planLabelChanges(cardWithHigh, board, low)),
-    { removeIds: ['L-high'], addId: 'L-low', createLabel: null });
-  assert.deepStrictEqual(toPlainObject(planLabelChanges(cardWithHigh, board, medium)),
-    { removeIds: ['L-high'], addId: null, createLabel: { name: 'Priority: Medium', color: 'orange' } });
-  assert.deepStrictEqual(toPlainObject(planLabelChanges(cardWithHigh, board, high)),
-    { removeIds: [], addId: null, createLabel: null });
-  assert.deepStrictEqual(toPlainObject(planLabelChanges(cardWithHigh, board, null)),
-    { removeIds: ['L-high'], addId: null, createLabel: null });
+
+  const result = sortByPriority(null, { cards });
+
+  assert.deepStrictEqual([...result.sortedIds], ['c1', 'c2', 'c0']);
 });
 
-function fakeLabelTrello(cardLabels, boardLabels) {
-  return {
-    getRestApi: () => ({ isAuthorized: async () => true, getToken: async () => 'test-token' }),
-    card: async () => ({ id: 'card1', labels: cardLabels }),
-    board: async () => ({ id: 'board1', labels: boardLabels })
-  };
-}
+test('sort by priority: uses the highest priority label when a card has several', () => {
+  const sortByPriority = loadSortByPriority();
+  const cards = [
+    card('c0', 'Medium'),
+    card('c1', 'Low', 'High'),
+    card('c2', 'Bug', 'Low', 'Medium'),
+    { id: 'c3', labels: [null, { name: null }, { name: 'Low' }] }
+  ];
 
-function fakeFetch(respond) {
-  const requests = [];
-  const fetch = async (url, options) => {
-    const parsed = new URL(url);
-    requests.push(options.method + ' ' + parsed.pathname + (parsed.searchParams.has('value') ? ' value=' + parsed.searchParams.get('value') : ''));
-    return respond(options.method, parsed.pathname);
-  };
-  return { fetch, requests };
-}
+  const result = sortByPriority(null, { cards });
 
-const okResponse = (body) => ({ ok: true, status: 200, json: async () => body });
-const high = { key: 'high', label: 'High', color: 'red' };
-const medium = { key: 'medium', label: 'Medium', color: 'orange' };
-
-test('label sync: creates the missing label, removes the old one, adds the new one', async () => {
-  const { fetch, requests } = fakeFetch((method, pathname) => okResponse(pathname === '/1/boards/board1/labels' ? { id: 'L-new' } : {}));
-  const { syncPriorityLabel } = loadClient({ fetch, console });
-  const highLabel = { id: 'L-high', name: 'Priority: High' };
-  
-  await syncPriorityLabel(fakeLabelTrello([highLabel], [highLabel]), medium);
-  
-  assert.deepStrictEqual(requests, [
-    'POST /1/boards/board1/labels',
-    'DELETE /1/cards/card1/idLabels/L-high',
-    'POST /1/cards/card1/idLabels value=L-new'
-  ]);
+  assert.deepStrictEqual([...result.sortedIds], ['c1', 'c0', 'c2', 'c3']);
 });
 
-test('label sync: HTTP failure and missing label id are logged and do not reject', async () => {
-  const cases = [
-    () => ({ ok: false, status: 401, json: async () => ({}) }),
-    () => okResponse({})
-  ];
-  for (const respond of cases) {
-    const logged = [];
-    const { fetch } = fakeFetch(respond);
-    const { syncPriorityLabel } = loadClient({ fetch, console: { error: (...args) => logged.push(args) } });
-    
-    await syncPriorityLabel(fakeLabelTrello([], []), high);
-    
-    assert.strictEqual(logged.length, 1);
-    assert.strictEqual(logged[0][0], '[syncPriorityLabel] failed');
+test('sort by priority: returns empty sortedIds for an empty list', () => {
+  const sortByPriority = loadSortByPriority();
+
+  const result = sortByPriority(null, { cards: [] });
+
+  assert.deepStrictEqual([...result.sortedIds], []);
+});
+
+test('sort by priority: throws TypeError when opts.cards is missing or not an array', () => {
+  const sortByPriority = loadSortByPriority();
+
+  for (const badOpts of [undefined, null, {}, { cards: null }, { cards: 'c1' }]) {
+    assert.throws(() => sortByPriority(null, badOpts), {
+      name: 'TypeError',
+      message: /opts\.cards/
+    });
   }
-});
-
-test('label sync: network failure is logged and does not reject', async () => {
-  const logged = [];
-  const fetch = async () => { throw new TypeError('Failed to fetch'); };
-  const { syncPriorityLabel } = loadClient({ fetch, console: { error: (...args) => logged.push(args) } });
-  
-  await syncPriorityLabel(fakeLabelTrello([], [{ id: 'L-high', name: 'Priority: High' }]), high);
-  
-  assert.match(logged[0][1].message, /network error/);
-});
-
-test('label sync: unexpected errors are rethrown', async () => {
-  const brokenJson = { ok: true, status: 200, json: async () => { throw new TypeError('bug in response parsing'); } };
-  const { syncPriorityLabel } = loadClient({ fetch: async () => brokenJson, console });
-  
-  await assert.rejects(syncPriorityLabel(fakeLabelTrello([], []), high), TypeError);
 });
